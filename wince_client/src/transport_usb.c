@@ -13,7 +13,7 @@
  *      若在 UI 线程直接 WriteFile，触控会卡住整个界面。改为入队 + 后台线程发送，UI 零阻塞。
  */
 
-#define USB_TXQ_SIZE 32768U
+#define USB_TXQ_SIZE 16384U
 
 typedef struct _USB_PRIV {
     HANDLE      h_dev;
@@ -279,7 +279,7 @@ static int usb_open(CE_TRANSPORT *t, const CE_CONFIG *cfg) {
     /* 启动时自动注册 adb_driver.dll，并按配置临时停用其它互联软件的 ADB 驱动 */
     adb_ensure_driver_registered(cfg->disable_foreign_adb);
 
-    p->q_thread = CreateThread(NULL, 0, usb_adb_tx_thread, p, 0, NULL);
+    p->q_thread = CreateThread(NULL, 16384, usb_adb_tx_thread, p, 0, NULL);
     if (p->q_thread) {
         /* 发送线程略高优先级，保证触控及时抢到驱动临界区 */
         SetThreadPriority(p->q_thread, THREAD_PRIORITY_ABOVE_NORMAL);

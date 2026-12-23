@@ -553,7 +553,7 @@ int adb_device_is_foreign(const char *name) {
  *     它们会抢先接管手机，导致百度 adb_driver.dll 收不到手机。
  *     运行期间临时删除并备份，退出时原样恢复。
  * ========================================================================= */
-#define MAX_FOREIGN 256
+#define MAX_FOREIGN 32
 typedef struct _FOREIGN_KEY {
     WCHAR path[160];
     WCHAR dll[128];

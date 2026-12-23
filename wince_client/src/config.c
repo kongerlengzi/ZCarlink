@@ -17,7 +17,13 @@ void ce_config_set_defaults(CE_CONFIG *cfg) {
     cfg->width          = (sw >= 320 && sw <= CE_MAX_SCREEN_W) ? sw : CE_DEFAULT_SCREEN_W;
     cfg->height         = (sh >= 240 && sh <= CE_MAX_SCREEN_H) ? sh : CE_DEFAULT_SCREEN_H;
     cfg->auto_adapt     = 1;
+#ifdef ZCARLINK_NO_WIFI
+    /* USB 精简版默认关闭 COM/DMO/DShow 探测 (避免 ole32/quartz/ddraw 等 DLL 造成数 MB 峰值)；
+     * zcarlink.ini 显式设置 HwDecode=1 仍可开启 */
+    cfg->enable_hw_decode = 0;
+#else
     cfg->enable_hw_decode = 1;
+#endif
     /* 根据车机实际物理内存自动选择最佳起始帧率与缓冲上限 */
     cfg->max_fps        = (mi.total_phys_kb > 0 && mi.total_phys_kb < 72000) ? 24 : 30;
     cfg->fullscreen     = 1;

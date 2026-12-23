@@ -54,17 +54,21 @@ static void on_proto_status(void *ud, CE_PROTO_ID proto, const char *text, int c
 static void on_proto_tile_rle(void *ud, uint16_t x, uint16_t y, uint16_t w, uint16_t h,
                               const uint8_t *rle_data, uint32_t rle_len) {
     APP_STATE *app = (APP_STATE *)ud;
+    /* 设置页复用主 DIB 显示，期间跳过视频解码，避免覆盖设置页且省内存带宽 */
+    if (app->ui.in_settings_page) return;
     ce_render_decode_tile_rle(&app->renderer, x, y, w, h, rle_data, rle_len);
 }
 
 static void on_proto_raw565(void *ud, uint16_t w, uint16_t h,
                             const uint8_t *pixels, uint32_t len) {
     APP_STATE *app = (APP_STATE *)ud;
+    if (app->ui.in_settings_page) return;
     ce_render_blit_raw565(&app->renderer, w, h, pixels, len);
 }
 
 static void on_proto_encoded(void *ud, uint8_t codec_type, const uint8_t *data, uint32_t len) {
     APP_STATE *app = (APP_STATE *)ud;
+    if (app->ui.in_settings_page) return;
     if (ce_render_decode_encoded(&app->renderer, codec_type, data, len) == 0) {
         ce_ui_post_frame(&app->ui);
     }
@@ -282,7 +286,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
     }
 #endif
 
-    h_thr_usb = CreateThread(NULL, 32768, transport_worker_thread, &g_app.t_usb, 0, NULL);
+    h_thr_usb = CreateThread(NULL, 16384, transport_worker_thread, &g_app.t_usb, 0, NULL);
     ce_boot_log(h_thr_usb ? "USB worker started" : "USB worker thread create FAILED");
 
     /* 8. 运行 Win32 主消息循环 */

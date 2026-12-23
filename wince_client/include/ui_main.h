@@ -22,7 +22,7 @@ typedef struct _CE_APP_UI {
     volatile int      is_streaming;
     volatile int      exit_requested;
     volatile LONG     frame_pending;
-    int               in_settings_page;
+    volatile int      in_settings_page;
     int               confirm_exit_open;
     int               sidebar_expanded;
     int               sidebar_auto_collapse;

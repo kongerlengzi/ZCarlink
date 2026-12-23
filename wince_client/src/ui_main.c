@@ -812,80 +812,10 @@ static void draw_streaming_sidebar(HDC hdc, int h, CE_APP_UI *ui) {
     }
 }
 
-/* 投屏态打开设置页时使用独立临时 DIBSection 双缓冲绘制，零污染底层视频帧缓冲 */
-static void present_settings_overlay_streaming(HDC dst_dc, int w, int h, CE_APP_UI *ui) {
-    DOCK_BMI_565 bmi;
-    HDC tmp_dc;
-    HBITMAP tmp_bmp, old_bmp;
-    void *bits = NULL;
-    if (!dst_dc || w <= 0 || h <= 0) return;
-    tmp_dc = CreateCompatibleDC(dst_dc);
-    if (!tmp_dc) return;
-    memset(&bmi, 0, sizeof(bmi));
-    bmi.bmiHeader.biSize        = sizeof(BITMAPINFOHEADER);
-    bmi.bmiHeader.biWidth       = w;
-    bmi.bmiHeader.biHeight      = -h;
-    bmi.bmiHeader.biPlanes      = 1;
-    bmi.bmiHeader.biBitCount    = 16;
-    bmi.bmiHeader.biCompression = BI_BITFIELDS;
-    bmi.bmiColors[0]            = 0xF800;
-    bmi.bmiColors[1]            = 0x07E0;
-    bmi.bmiColors[2]            = 0x001F;
-    tmp_bmp = CreateDIBSection(tmp_dc, (const BITMAPINFO *)&bmi, DIB_RGB_COLORS, &bits, NULL, 0);
-    if (tmp_bmp && bits) {
-        old_bmp = (HBITMAP)SelectObject(tmp_dc, tmp_bmp);
-        draw_settings_page_buf(tmp_dc, (uint16_t *)bits, w, w, h, ui);
-        if (ui->confirm_exit_open) {
-            draw_exit_confirm_overlay(tmp_dc, w, h, ui);
-        }
-        if (!ui->renderer || ce_render_present_buf_gpu(ui->renderer, (uint16_t *)bits, w, h) != 0) {
-            BitBlt(dst_dc, 0, 0, w, h, tmp_dc, 0, 0, SRCCOPY);
-        }
-        SelectObject(tmp_dc, old_bmp);
-        DeleteObject(tmp_bmp);
-    }
-    DeleteDC(tmp_dc);
-}
-
-/* 投屏态二次退出弹窗 (PowerVR GPU 模式下合成至离屏 RGB565 缓冲后单次 GPU 上屏，彻底避免 GDI/EGL 冲突) */
-static void present_stream_confirm_gpu(HDC ref_dc, int w, int h, CE_APP_UI *ui) {
-    DOCK_BMI_565 bmi;
-    HDC tmp_dc;
-    HBITMAP tmp_bmp, old_bmp;
-    void *bits = NULL;
-    int dock_w = (ui->sidebar_expanded || !ui->sidebar_auto_collapse) ? CP_STREAM_DOCK_W : 0;
-    if (!ref_dc || !ui->renderer || w <= 0 || h <= 0) return;
-    tmp_dc = CreateCompatibleDC(ref_dc);
-    if (!tmp_dc) return;
-    memset(&bmi, 0, sizeof(bmi));
-    bmi.bmiHeader.biSize        = sizeof(BITMAPINFOHEADER);
-    bmi.bmiHeader.biWidth       = w;
-    bmi.bmiHeader.biHeight      = -h;
-    bmi.bmiHeader.biPlanes      = 1;
-    bmi.bmiHeader.biBitCount    = 16;
-    bmi.bmiHeader.biCompression = BI_BITFIELDS;
-    bmi.bmiColors[0]            = 0xF800;
-    bmi.bmiColors[1]            = 0x07E0;
-    bmi.bmiColors[2]            = 0x001F;
-    tmp_bmp = CreateDIBSection(tmp_dc, (const BITMAPINFO *)&bmi, DIB_RGB_COLORS, &bits, NULL, 0);
-    if (tmp_bmp && bits) {
-        old_bmp = (HBITMAP)SelectObject(tmp_dc, tmp_bmp);
-        if (dock_w > 0 && ensure_dock_surface(ui, ref_dc, h)) {
-            CE_VEC_CANVAS vc;
-            vc.fb = ui->dock_fb; vc.stride = CP_STREAM_DOCK_W; vc.w = CP_STREAM_DOCK_W; vc.h = h;
-            draw_carplay_dock_vec(&vc, ui->dock_dc, h, ui, CP_STREAM_DOCK_W);
-            BitBlt(tmp_dc, 0, 0, CP_STREAM_DOCK_W, h, ui->dock_dc, 0, 0, SRCCOPY);
-        }
-        ce_render_present_rect(ui->renderer, tmp_dc, dock_w, 0, w - dock_w, h, 1);
-        draw_exit_confirm_overlay(tmp_dc, w, h, ui);
-        if (ce_render_present_buf_gpu(ui->renderer, (uint16_t *)bits, w, h) != 0) {
-            BitBlt(ref_dc, 0, 0, w, h, tmp_dc, 0, 0, SRCCOPY);
-        }
-        SelectObject(tmp_dc, old_bmp);
-        DeleteObject(tmp_bmp);
-    }
-    DeleteDC(tmp_dc);
-}
+/* 内存优化: 投屏态设置页与退出弹窗不再分配整屏临时 DIBSection (800x480x2 = 768KB)。
+ * 设置页复用主 RGB565 DIB，期间 main.c 视频回调暂停解码，退出时 save_and_exit_settings
+ * 清空主缓冲并 mark full dirty；GPU 合成路径已废弃 (r->hw_gpu 恒为 NULL)，
+ * 原 present_stream_confirm_gpu 为不可达死路径。 */
 
 /* 投屏态统一上屏: 优先 PowerVR / OpenGL ES 硬件双纹理单次合成，失败自动零感回退 GDI BitBlt */
 static void present_streaming_frame(HDC hdc, int w, int h, CE_APP_UI *ui, int dock_dirty) {
@@ -927,7 +857,9 @@ static void save_and_exit_settings(CE_APP_UI *ui) {
     ui->in_settings_page = 0;
     ui->force_full_paint = 1;
     if (ui->is_streaming && ui->renderer) {
-        ce_render_mark_full_dirty(ui->renderer);
+        /* 设置页复用了主 RGB565 DIB，退出时必须清空，否则静止画面下会残留设置页内容
+         * 直到下一帧视频到达 (ce_render_clear 内部已 mark full dirty) */
+        ce_render_clear(ui->renderer, vec_rgb(0, 0, 0));
     }
     InvalidateRect(ui->hwnd, NULL, FALSE);
 }
@@ -1100,19 +1032,13 @@ static LRESULT CALLBACK ce_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         w = rc.right - rc.left;
         h = rc.bottom - rc.top;
         if (g_ui && g_ui->renderer) {
-            if (g_ui->is_streaming) {
-                if (g_ui->in_settings_page) {
-                    present_settings_overlay_streaming(hdc, w, h, g_ui);
-                } else if (g_ui->confirm_exit_open && ce_render_has_hw_gpu(g_ui->renderer)) {
-                    present_stream_confirm_gpu(hdc, w, h, g_ui);
-                } else {
-                    present_streaming_frame(hdc, w, h, g_ui, 1);
-                    if (g_ui->confirm_exit_open) {
-                        draw_exit_confirm_overlay(hdc, w, h, g_ui);
-                    }
+            if (g_ui->is_streaming && !g_ui->in_settings_page) {
+                present_streaming_frame(hdc, w, h, g_ui, 1);
+                if (g_ui->confirm_exit_open) {
+                    draw_exit_confirm_overlay(hdc, w, h, g_ui);
                 }
             } else if (g_ui->renderer->mem_dc) {
-                /* 复用 RGB565 DIBSection 做零开销双缓冲绘制待机/设置页 */
+                /* 复用 RGB565 DIBSection 做零开销双缓冲绘制待机/设置页（投屏态设置页期间暂停视频解码） */
                 EnterCriticalSection(&g_ui->renderer->fb_lock);
                 if (g_ui->in_settings_page) {
                     draw_settings_page_buf(g_ui->renderer->mem_dc, g_ui->renderer->fb_rgb565,

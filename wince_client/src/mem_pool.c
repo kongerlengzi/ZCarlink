@@ -136,17 +136,24 @@ int ce_frame_pool_init(CE_FRAME_POOL *pool, uint32_t video_buf_kb) {
     video_bytes = video_buf_kb * 1024;
 
     pool->video_rx_buf = (uint8_t *)VirtualAlloc(NULL, video_bytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+#ifndef ZCARLINK_NO_WIFI
+    /* 控制包缓冲仅 Wi-Fi/CarLife 协议使用；USB 精简版不分配，省 32KB */
     pool->ctrl_tx_buf  = (uint8_t *)VirtualAlloc(NULL, CE_CTRL_PKT_MAX_BYTES, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
     pool->ctrl_rx_buf  = (uint8_t *)VirtualAlloc(NULL, CE_CTRL_PKT_MAX_BYTES, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-
     if (!pool->video_rx_buf || !pool->ctrl_tx_buf || !pool->ctrl_rx_buf) {
         ce_frame_pool_destroy(pool);
         return -1;
     }
-
-    pool->video_rx_cap = video_bytes;
     pool->ctrl_tx_cap  = CE_CTRL_PKT_MAX_BYTES;
     pool->ctrl_rx_cap  = CE_CTRL_PKT_MAX_BYTES;
+#else
+    if (!pool->video_rx_buf) {
+        ce_frame_pool_destroy(pool);
+        return -1;
+    }
+#endif
+
+    pool->video_rx_cap = video_bytes;
     return 0;
 }
 
