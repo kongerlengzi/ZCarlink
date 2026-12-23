@@ -1,0 +1,43 @@
+name: Build ZCarlink_USB (WinCE ARM)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-usb-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-usb:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Cross-compile ZCarlink_USB.exe with CeGCC
+        run: |
+          docker run --rm --platform linux/amd64 \
+            -v "$GITHUB_WORKSPACE:/src" -w /src/wince_client \
+            ghcr.io/enlyze/windows-ce-build-environment-arm:latest \
+            make -f Makefile.cegcc build/ZCarlink_USB.exe
+
+      - name: Normalize PE header for WinCE 6.0
+        run: |
+          sudo chown -R "$(id -u):$(id -g)" wince_client/build
+          python3 wince_client/fix_wince6_pe.py wince_client/build/ZCarlink_USB.exe
+          file wince_client/build/ZCarlink_USB.exe
+
+      - name: Upload ZCarlink_USB.exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZCarlink_USB
+          path: wince_client/build/ZCarlink_USB.exe
+          if-no-files-found: error
+          retention-days: 14
