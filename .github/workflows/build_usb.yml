@@ -26,7 +26,7 @@ jobs:
           docker run --rm --platform linux/amd64 \
             -v "$GITHUB_WORKSPACE:/src" -w /src/wince_client \
             ghcr.io/enlyze/windows-ce-build-environment-arm:latest \
-            make -f Makefile.cegcc build/ZCarlink_USB.exe
+            make -f Makefile.cegcc LDFLAGS="-Wl,--gc-sections -Wl,--subsystem,windows" build/ZCarlink_USB.exe
 
       - name: Normalize PE header for WinCE 6.0
         run: |
